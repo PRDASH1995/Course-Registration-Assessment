@@ -1,0 +1,23 @@
+﻿{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft": "Warning"
+    }
+  },
+  "CourseWaitlist": {
+    "CourseId": "CS201",
+    "Capacity": 10,
+    "CertificationCourseId": "CS101",
+    "InitialCandidates": [
+      { "Name": "Aarav", "Cs101Status": "Completed" },
+      { "Name": "Bhavna", "Cs101Status": "Completed" },
+      { "Name": "Chirag", "Cs101Status": "Completed" },
+      { "Name": "Divya", "Cs101Status": "Completed" },
+      { "Name": "Eshan", "Cs101Status": "Completed" },
+      { "Name": "Farah", "Cs101Status": "InProgress" },
+      { "Name": "Gaurav", "Cs101Status": "Completed" },
+      { "Name": "Heena", "Cs101Status": "Completed" }
+    ]
+  }
+}

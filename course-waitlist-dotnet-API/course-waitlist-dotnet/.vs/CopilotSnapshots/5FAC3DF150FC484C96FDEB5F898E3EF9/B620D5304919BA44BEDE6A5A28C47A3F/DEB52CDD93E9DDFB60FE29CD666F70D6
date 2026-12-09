@@ -1,0 +1,125 @@
+﻿using System.Text.Json.Serialization;
+using CourseWaitlist;
+
+var builder = WebApplication.CreateBuilder(args);
+
+CourseWaitlistOptions options = builder.Configuration
+    .GetRequiredSection("CourseWaitlist")
+    .Get<CourseWaitlistOptions>() ?? new CourseWaitlistOptions();
+
+if (string.IsNullOrWhiteSpace(options.CourseName)) throw new InvalidOperationException("CourseWaitlist:CourseName is required.");
+if (options.Capacity < 1) throw new InvalidOperationException("CourseWaitlist:Capacity must be at least 1.");
+if (string.IsNullOrWhiteSpace(options.CertificationCourseId)) throw new InvalidOperationException("CourseWaitlist:CertificationCourseId is required.");
+if (string.IsNullOrWhiteSpace(options.DataFilePath)) throw new InvalidOperationException("CourseWaitlist:DataFilePath is required.");
+options = options with { DataFilePath = Path.GetFullPath(options.DataFilePath, builder.Environment.ContentRootPath) };
+
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(o => o.SwaggerDoc("v1", new() { Title = "Course Waitlist API", Version = "v1" }));
+builder.Services.AddSingleton(options);
+builder.Services.AddSingleton<ICandidateRegistry, InMemoryCandidateRegistry>();
+builder.Services.AddSingleton<IWaitlistDataStore>(provider => new JsonFileWaitlistDataStore(
+    options.DataFilePath,
+    provider.GetRequiredService<ILogger<JsonFileWaitlistDataStore>>()));
+builder.Services.AddSingleton(provider =>
+{
+    var registry = provider.GetRequiredService<ICandidateRegistry>();
+    return new CourseOffering(
+        options.CourseName,
+        options.Capacity,
+        new[] { options.CertificationCourseId },
+        learnerId => registry.TryGet(learnerId, out var candidate) && candidate is not null
+            && candidate.Cs101Status == CertificationStatus.Completed
+                ? new[] { options.CertificationCourseId }
+                : Array.Empty<string>(),
+        provider.GetRequiredService<ILogger<CourseOffering>>());
+});
+builder.Services.AddSingleton<ICandidateWaitlistService, CandidateWaitlistService>();
+
+var app = builder.Build();
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    await context.Response.WriteAsJsonAsync(new { error = "An unexpected error occurred." });
+}));
+app.UseSwagger();
+app.UseSwaggerUI();
+app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+
+app.MapPost("/candidates/enroll", (CandidateCourseRequest request, ICandidateWaitlistService service) =>
+{
+    var result = service.Enroll(request.CandidateName, request.CourseName, request.Cs101Status);
+    return Results.Json(result, statusCode: HttpStatus(result.Status));
+}).WithTags("Candidates")
+  .WithSummary("Enroll using candidate name, course name, and CS101 certification status");
+
+app.MapDelete("/candidates/{candidateName}/courses/{courseId}",
+    (string candidateName, string courseId, ICandidateWaitlistService service) =>
+    {
+        var result = service.Drop(candidateName, courseId);
+        return Results.Json(result, statusCode: HttpStatus(result.Status));
+    }).WithTags("Candidates");
+
+app.MapPut("/candidates/{candidateName}/cs101-status",
+    (string candidateName, CertificationStatusRequest request, ICandidateWaitlistService service) =>
+    {
+        var result = service.UpdateCs101Status(candidateName, request.Status);
+        return Results.Json(result, statusCode: HttpStatus(result.Status));
+    }).WithTags("Candidates");
+
+app.MapGet("/GetALLCandidateDetails", (ICandidateWaitlistService service) =>
+    Results.Ok(service.Snapshot())).WithTags("Candidates");
+
+app.MapGet("/GetAllWaitlistedCandidateDetails", (ICandidateWaitlistService service) =>
+{
+    CandidateSnapshot snapshot = service.Snapshot();
+    var candidatesByName = snapshot.Candidates.ToDictionary(
+        candidate => candidate.Name,
+        StringComparer.OrdinalIgnoreCase);
+
+    var waitlistedCandidates = snapshot.Offering.Waitlist
+        .Select((candidateName, index) =>
+        {
+            if (!candidatesByName.TryGetValue(candidateName, out Candidate? candidate))
+                throw new InvalidDataException($"Waitlisted candidate '{candidateName}' has no candidate record.");
+
+            return new WaitlistedCandidateDetails(
+                candidate.Name,
+                options.CourseName,
+                candidate.Cs101Status,
+                index + 1);
+        })
+        .ToArray();
+
+    return Results.Ok(waitlistedCandidates);
+}).WithTags("Candidates")
+  .WithSummary("Get waitlisted candidates in FIFO order with their CS101 certification status");
+
+app.MapGet("/offering", (ICandidateWaitlistService service) =>
+    Results.Ok(service.Snapshot().Offering)).WithTags("Offering");
+
+app.Run();
+
+static int HttpStatus(CandidateActionStatus status) => status switch
+{
+    CandidateActionStatus.Registered => StatusCodes.Status201Created,
+    CandidateActionStatus.Waitlisted => StatusCodes.Status202Accepted,
+    CandidateActionStatus.AlreadyRegisteredForCourse or CandidateActionStatus.CandidateAlreadyExists => StatusCodes.Status409Conflict,
+    CandidateActionStatus.NotEligible => StatusCodes.Status422UnprocessableEntity,
+    CandidateActionStatus.InvalidRequest => StatusCodes.Status400BadRequest,
+    CandidateActionStatus.Dropped or CandidateActionStatus.WithdrawnFromWaitlist or
+        CandidateActionStatus.StatusUpdated => StatusCodes.Status200OK,
+    CandidateActionStatus.NotRegistered => StatusCodes.Status404NotFound,
+    _ => StatusCodes.Status500InternalServerError
+};
+
+public sealed record CandidateCourseRequest(
+    string? CandidateName,
+    string? CourseName,
+    CertificationStatus? Cs101Status);
+public sealed record CertificationStatusRequest(CertificationStatus Status);
+public sealed record WaitlistedCandidateDetails(
+    string CandidateName,
+    string CourseName,
+    CertificationStatus Cs101Status,
+    int WaitlistPosition);

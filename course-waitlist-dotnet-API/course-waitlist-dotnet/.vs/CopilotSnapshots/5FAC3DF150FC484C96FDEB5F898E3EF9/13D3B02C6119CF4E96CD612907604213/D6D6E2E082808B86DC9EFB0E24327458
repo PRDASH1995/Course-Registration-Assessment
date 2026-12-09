@@ -1,0 +1,79 @@
+﻿{
+  "schemaVersion": 1,
+  "courseId": "CS201",
+  "capacity": 10,
+  "certificationCourseId": "CS101",
+  "candidates": [
+    {
+      "name": "Aarav",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Bhavna",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Chirag",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Divya",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Eshan",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Farah",
+      "cs101Status": "InProgress",
+      "courses": []
+    },
+    {
+      "name": "Gaurav",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Heena",
+      "cs101Status": "Completed",
+      "courses": [
+        "CS201"
+      ]
+    },
+    {
+      "name": "Projolita Dash",
+      "cs101Status": "NotStarted",
+      "courses": [
+        "CS101"
+      ]
+    }
+  ],
+  "enrolled": [
+    "Aarav",
+    "Bhavna",
+    "Chirag",
+    "Divya",
+    "Eshan",
+    "Gaurav",
+    "Heena"
+  ],
+  "waitlist": []
+}

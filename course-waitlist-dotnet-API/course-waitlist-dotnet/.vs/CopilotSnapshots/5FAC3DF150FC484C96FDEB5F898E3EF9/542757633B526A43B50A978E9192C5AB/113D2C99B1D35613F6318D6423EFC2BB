@@ -1,0 +1,97 @@
+﻿using CourseWaitlist;
+
+// Interactive console for one course offering. Learner records (completed courses) live only in this
+// demo: they stand in for the learner data a real system would supply to CourseOffering.
+var completed = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+Console.WriteLine("=== Course Waitlist (interactive) ===");
+string offeringId = Ask("Offering id", "CS201");
+int capacity = AskCapacity("Capacity", 2);
+var prerequisites = Ask("Prerequisites, comma-separated (blank = none)", "CS101")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+var course = new CourseOffering(offeringId, capacity, prerequisites,
+    id => completed.TryGetValue(id, out var set) ? set : null);
+
+Console.WriteLine($"\n{offeringId}: capacity {capacity}, prerequisites [{string.Join(", ", prerequisites)}]");
+PrintHelp();
+
+while (true)
+{
+    Console.Write("\n> ");
+    string? line = Console.ReadLine();
+    if (line is null) break; // end of input
+    var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    if (parts.Length == 0) continue;
+
+    switch (parts[0].ToLowerInvariant())
+    {
+        case "enroll" or "e":
+            Show(course.Enroll(parts.ElementAtOrDefault(1)));
+            break;
+        case "drop" or "d":
+            Show(course.Drop(parts.ElementAtOrDefault(1)));
+            break;
+        case "complete" or "c":
+            if (parts.Length < 3) { Console.WriteLine("Usage: complete <learner> <course>[,<course>...]"); break; }
+            if (!completed.TryGetValue(parts[1], out var set)) completed[parts[1]] = set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var c in parts[2].Split(',', StringSplitOptions.RemoveEmptyEntries)) set.Add(c);
+            Console.WriteLine($"{parts[1]} has completed: {string.Join(", ", set)}");
+            break;
+        case "uncomplete" or "u":
+            if (parts.Length < 3) { Console.WriteLine("Usage: uncomplete <learner> <course>[,<course>...]"); break; }
+            if (completed.TryGetValue(parts[1], out var s2))
+                foreach (var c in parts[2].Split(',', StringSplitOptions.RemoveEmptyEntries)) s2.Remove(c);
+            Console.WriteLine($"{parts[1]} has completed: {(completed.TryGetValue(parts[1], out var s3) ? string.Join(", ", s3) : "(nothing)")}");
+            break;
+        case "status" or "s":
+            var snap = course.Snapshot();
+            Console.WriteLine($"Enrolled ({snap.Enrolled.Count}/{snap.Capacity}): [{string.Join(", ", snap.Enrolled)}]");
+            Console.WriteLine($"Waitlist (front first): [{string.Join(", ", snap.Waitlist)}]");
+            break;
+        case "help" or "h" or "?":
+            PrintHelp();
+            break;
+        case "quit" or "q" or "exit":
+            return;
+        default:
+            Console.WriteLine("Unknown command. Type 'help'.");
+            break;
+    }
+}
+
+static void Show(EnrollmentResult r)
+{
+    string extra = "";
+    if (r.WaitlistPosition is int pos) extra += $" (waitlist position {pos})";
+    if (r.PromotedLearnerId is not null) extra += $" -> promoted {r.PromotedLearnerId} from waitlist";
+    Console.WriteLine($"[{r.Status}] {r.LearnerId ?? "(none)"}: {r.Message}{extra}");
+}
+
+static string Ask(string label, string fallback)
+{
+    Console.Write($"{label} [{fallback}]: ");
+    string? input = Console.ReadLine();
+    return string.IsNullOrWhiteSpace(input) ? fallback : input.Trim();
+}
+
+static int AskCapacity(string label, int fallback)
+{
+    while (true)
+    {
+        string text = Ask(label, fallback.ToString());
+        if (int.TryParse(text, out int value) && value >= 1) return value;
+        Console.WriteLine("Capacity must be a whole number >= 1.");
+    }
+}
+
+static void PrintHelp() => Console.WriteLine(
+    """
+    Commands:
+      complete <learner> <course>[,..]   record completed course(s) for a learner (e.g. complete ann CS101)
+      uncomplete <learner> <course>[,..] remove completed course(s)
+      enroll <learner>                   request a seat (or waitlist spot)
+      drop <learner>                     drop (or leave the waitlist); promotes the next eligible learner
+      status                             show enrolled learners and the waitlist
+      help | quit
+    """);

@@ -1,0 +1,96 @@
+﻿using Microsoft.Extensions.Logging;
+
+namespace CourseWaitlist;
+
+public enum CandidateActionStatus
+{
+    Registered,
+    Waitlisted,
+    AlreadyRegisteredForCourse,
+    CandidateAlreadyExists,
+    CourseAddedToCandidate,
+    StatusUpdated,
+    Dropped,
+    WithdrawnFromWaitlist,
+    NotRegistered,
+    InvalidRequest,
+    NotEligible
+}
+
+public sealed record CandidateActionResult(
+    CandidateActionStatus Status,
+    string? CandidateName,
+    string? CourseId,
+    string Message,
+    string? PromotedCandidateName = null,
+    int? WaitlistPosition = null);
+
+public sealed record CourseWaitlistOptions
+{
+    public string CourseId { get; init; } = "CS201";
+    public int Capacity { get; init; } = 10;
+    public string CertificationCourseId { get; init; } = "CS101";
+    public CandidateSeed[] InitialCandidates { get; init; } = Array.Empty<CandidateSeed>();
+}
+
+public sealed record CandidateSeed(string Name, CertificationStatus Cs101Status, string[]? Courses = null);
+
+public sealed record CandidateSnapshot(
+    IReadOnlyCollection<Candidate> Candidates,
+    OfferingSnapshot Offering);
+
+public interface ICandidateWaitlistService
+{
+    CandidateActionResult Enroll(string? candidateName, string? courseId);
+    CandidateActionResult Drop(string? candidateName, string? courseId);
+    CandidateActionResult UpdateCs101Status(string? candidateName, CertificationStatus status);
+    CandidateSnapshot Snapshot();
+}
+
+public sealed class CandidateWaitlistService : ICandidateWaitlistService
+{
+    private readonly ICandidateEnrollmentService _enrollment;
+    private readonly ICandidateDropService _drop;
+    private readonly ICandidateStatusService _status;
+    private readonly ICandidateSnapshotService _snapshots;
+
+    public CandidateWaitlistService(
+        CourseWaitlistOptions options,
+        CourseOffering offering,
+        ICandidateRegistry registry,
+        ILogger<CandidateWaitlistService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(offering);
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        var eligibility = new Cs101EligibilityPolicy();
+        _enrollment = new CandidateEnrollmentService(options, offering, registry, eligibility);
+        _drop = new CandidateDropService(offering, registry);
+        _status = new CandidateStatusService(options, offering, registry);
+        _snapshots = new CandidateSnapshotService(offering, registry);
+
+        var seederLogger = LoggerFactory.Create(builder => builder.AddProvider(new NullLoggerProvider()))
+            .CreateLogger<CandidateDataSeeder>();
+        new CandidateDataSeeder(options, offering, registry, eligibility, seederLogger).Seed();
+        logger.LogInformation("Candidate waitlist service initialized for {Course}", options.CourseId);
+    }
+
+    public CandidateActionResult Enroll(string? candidateName, string? courseId) =>
+        _enrollment.Enroll(candidateName, courseId);
+
+    public CandidateActionResult Drop(string? candidateName, string? courseId) =>
+        _drop.Drop(candidateName, courseId);
+
+    public CandidateActionResult UpdateCs101Status(string? candidateName, CertificationStatus status) =>
+        _status.UpdateCs101Status(candidateName, status);
+
+    public CandidateSnapshot Snapshot() => _snapshots.Snapshot();
+}
+
+internal sealed class NullLoggerProvider : ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+    public void Dispose() { }
+}

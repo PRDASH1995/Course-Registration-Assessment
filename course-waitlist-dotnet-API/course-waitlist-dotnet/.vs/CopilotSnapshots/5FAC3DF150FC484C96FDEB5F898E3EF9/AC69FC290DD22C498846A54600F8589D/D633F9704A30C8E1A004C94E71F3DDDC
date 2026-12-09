@@ -1,0 +1,34 @@
+﻿using CourseWaitlist;
+using CourseWaitlist.Api.Models;
+
+namespace CourseWaitlist.Api.Services;
+
+public sealed class CandidateApiService
+{
+    private readonly ICandidateWaitlistService _waitlistService;
+    private readonly CandidateQueryService _candidateQueryService;
+
+    public CandidateApiService(
+        ICandidateWaitlistService waitlistService,
+        CandidateQueryService candidateQueryService)
+    {
+        _waitlistService = waitlistService;
+        _candidateQueryService = candidateQueryService;
+    }
+
+    public CandidateActionResult Enroll(CandidateCourseRequest request) =>
+        _waitlistService.Enroll(request.CandidateName, request.CourseName, request.Cs101Status);
+
+    public CandidateActionResult Drop(string candidateName, string courseName) =>
+        _waitlistService.Drop(candidateName, courseName);
+
+    public CandidateActionResult UpdateCs101Status(string candidateName, CertificationStatus status) =>
+        _waitlistService.UpdateCs101Status(candidateName, status);
+
+    public CandidateSnapshot GetAllCandidateDetails() => _waitlistService.Snapshot();
+
+    public IReadOnlyList<WaitlistedCandidateDetails> GetAllWaitlistedCandidates() =>
+        _candidateQueryService.GetWaitlistedCandidates();
+
+    public OfferingSnapshot GetOffering() => _waitlistService.Snapshot().Offering;
+}

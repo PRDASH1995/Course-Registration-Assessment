@@ -1,0 +1,85 @@
+﻿using System.Text.Json.Serialization;
+using CourseWaitlist;
+
+var builder = WebApplication.CreateBuilder(args);
+
+CourseWaitlistOptions options = builder.Configuration
+    .GetRequiredSection("CourseWaitlist")
+    .Get<CourseWaitlistOptions>() ?? new CourseWaitlistOptions();
+
+if (string.IsNullOrWhiteSpace(options.CourseId)) throw new InvalidOperationException("CourseWaitlist:CourseId is required.");
+if (options.Capacity < 1) throw new InvalidOperationException("CourseWaitlist:Capacity must be at least 1.");
+if (string.IsNullOrWhiteSpace(options.CertificationCourseId)) throw new InvalidOperationException("CourseWaitlist:CertificationCourseId is required.");
+
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(o => o.SwaggerDoc("v1", new() { Title = "Course Waitlist API", Version = "v1" }));
+builder.Services.AddSingleton(options);
+builder.Services.AddSingleton<ICandidateRegistry, InMemoryCandidateRegistry>();
+builder.Services.AddSingleton(provider =>
+{
+    var registry = provider.GetRequiredService<ICandidateRegistry>();
+    return new CourseOffering(
+        options.CourseId,
+        options.Capacity,
+        new[] { options.CertificationCourseId },
+        learnerId => registry.TryGet(learnerId, out var candidate) && candidate is not null
+            && candidate.Cs101Status == CertificationStatus.Completed
+                ? new[] { options.CertificationCourseId }
+                : Array.Empty<string>());
+});
+builder.Services.AddSingleton<ICandidateWaitlistService, CandidateWaitlistService>();
+
+var app = builder.Build();
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    await context.Response.WriteAsJsonAsync(new { error = "An unexpected error occurred." });
+}));
+app.UseSwagger();
+app.UseSwaggerUI();
+app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+
+app.MapPost("/candidates/enroll", (CandidateCourseRequest request, ICandidateWaitlistService service) =>
+{
+    var result = service.Enroll(request.CandidateName, request.CourseId ?? options.CourseId);
+    return Results.Json(result, statusCode: HttpStatus(result.Status));
+}).WithTags("Candidates");
+
+app.MapDelete("/candidates/{candidateName}/courses/{courseId}",
+    (string candidateName, string courseId, ICandidateWaitlistService service) =>
+    {
+        var result = service.Drop(candidateName, courseId);
+        return Results.Json(result, statusCode: HttpStatus(result.Status));
+    }).WithTags("Candidates");
+
+app.MapPut("/candidates/{candidateName}/cs101-status",
+    (string candidateName, CertificationStatusRequest request, ICandidateWaitlistService service) =>
+    {
+        var result = service.UpdateCs101Status(candidateName, request.Status);
+        return Results.Json(result, statusCode: HttpStatus(result.Status));
+    }).WithTags("Candidates");
+
+app.MapGet("/waitlist", (ICandidateWaitlistService service) =>
+    Results.Ok(service.Snapshot())).WithTags("Waitlist");
+
+app.MapGet("/offering", (ICandidateWaitlistService service) =>
+    Results.Ok(service.Snapshot().Offering)).WithTags("Offering");
+
+app.Run();
+
+static int HttpStatus(CandidateActionStatus status) => status switch
+{
+    CandidateActionStatus.Registered => StatusCodes.Status201Created,
+    CandidateActionStatus.Waitlisted => StatusCodes.Status202Accepted,
+    CandidateActionStatus.AlreadyRegisteredForCourse or CandidateActionStatus.CandidateAlreadyExists => StatusCodes.Status409Conflict,
+    CandidateActionStatus.NotEligible => StatusCodes.Status422UnprocessableEntity,
+    CandidateActionStatus.InvalidRequest => StatusCodes.Status400BadRequest,
+    CandidateActionStatus.Dropped or CandidateActionStatus.WithdrawnFromWaitlist or
+        CandidateActionStatus.StatusUpdated or CandidateActionStatus.CourseAddedToCandidate => StatusCodes.Status200OK,
+    CandidateActionStatus.NotRegistered => StatusCodes.Status404NotFound,
+    _ => StatusCodes.Status500InternalServerError
+};
+
+public sealed record CandidateCourseRequest(string? CandidateName, string? CourseId);
+public sealed record CertificationStatusRequest(CertificationStatus Status);

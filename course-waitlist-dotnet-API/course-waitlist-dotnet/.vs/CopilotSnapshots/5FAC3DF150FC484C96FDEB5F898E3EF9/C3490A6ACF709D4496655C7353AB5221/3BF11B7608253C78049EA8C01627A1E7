@@ -1,0 +1,90 @@
+﻿namespace CourseWaitlist;
+
+public sealed class CandidateDropService : ICandidateDropService
+{
+    private readonly CourseOffering _offering;
+    private readonly ICandidateRegistry _registry;
+
+    public CandidateDropService(CourseOffering offering, ICandidateRegistry registry)
+    {
+        _offering = offering;
+        _registry = registry;
+    }
+
+    public CandidateActionResult Drop(string? candidateName, string? courseId)
+    {
+        if (!TryNormalize(candidateName, courseId, out var name, out var course))
+            return CandidateResults.InvalidRequest(name, course);
+
+        if (!_registry.TryGet(name, out var candidate) || candidate is null || !candidate.HasCourse(course))
+            return CandidateResults.NotRegistered(name, course);
+
+        var result = _offering.Drop(name);
+        if (result.Status is EnrollmentStatus.Dropped or EnrollmentStatus.WithdrawnFromWaitlist)
+            candidate.RemoveCourse(course);
+
+        return result.Status switch
+        {
+            EnrollmentStatus.Dropped => new(CandidateActionStatus.Dropped, name, course,
+                "Candidate dropped successfully.", result.PromotedLearnerId),
+            EnrollmentStatus.WithdrawnFromWaitlist => new(CandidateActionStatus.WithdrawnFromWaitlist, name, course,
+                "Candidate left the waitlist."),
+            EnrollmentStatus.InvalidRequest => CandidateResults.InvalidRequest(name, course),
+            _ => CandidateResults.NotRegistered(name, course)
+        };
+    }
+
+    private static bool TryNormalize(string? name, string? course, out string nameValue, out string courseValue)
+    {
+        nameValue = name?.Trim() ?? string.Empty;
+        courseValue = course?.Trim() ?? string.Empty;
+        return nameValue.Length > 0 && courseValue.Length > 0;
+    }
+}
+
+public sealed class CandidateStatusService : ICandidateStatusService
+{
+    private readonly CourseWaitlistOptions _options;
+    private readonly CourseOffering _offering;
+    private readonly ICandidateRegistry _registry;
+
+    public CandidateStatusService(CourseWaitlistOptions options, CourseOffering offering, ICandidateRegistry registry)
+    {
+        _options = options;
+        _offering = offering;
+        _registry = registry;
+    }
+
+    public CandidateActionResult UpdateCs101Status(string? candidateName, CertificationStatus status)
+    {
+        if (string.IsNullOrWhiteSpace(candidateName))
+            return CandidateResults.InvalidRequest(candidateName, _options.CourseName);
+
+        var name = candidateName.Trim();
+        var candidate = _registry.TryGet(name, out var existing) && existing is not null
+            ? existing
+            : _registry.GetOrCreate(name);
+
+        candidate.UpdateCs101Status(status);
+        if (status == CertificationStatus.Completed)
+            _offering.RefreshWaitlist();
+
+        return new(CandidateActionStatus.StatusUpdated, name, _options.CourseName,
+            $"CS101 status for '{name}' is now '{status}'.");
+    }
+}
+
+public sealed class CandidateSnapshotService : ICandidateSnapshotService
+{
+    private readonly CourseOffering _offering;
+    private readonly ICandidateRegistry _registry;
+
+    public CandidateSnapshotService(CourseOffering offering, ICandidateRegistry registry)
+    {
+        _offering = offering;
+        _registry = registry;
+    }
+
+    public CandidateSnapshot Snapshot() => new(_registry.Snapshot(), _offering.Snapshot());
+}
+

@@ -1,0 +1,33 @@
+﻿namespace CourseWaitlist.Api.Helpers;
+
+public static class ApiInputValidationHelper
+{
+    private const int MaximumNameLength = 100;
+
+    public static bool IsValidCandidateName(string? value) => IsValidText(value);
+
+    public static bool IsValidCourseName(string? value) => IsValidText(value);
+
+    public static bool IsValidCourseId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        string normalized = value.Trim();
+        return normalized.Length <= MaximumNameLength
+            && normalized.All(char.IsLetterOrDigit);
+    }
+
+    private static bool IsValidText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        string normalized = value.Trim();
+        return normalized.Length <= MaximumNameLength
+            && normalized.All(character =>
+                char.IsLetterOrDigit(character)
+                || char.IsWhiteSpace(character)
+                || character is '-' or '\'');
+    }
+}

@@ -1,0 +1,50 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8DB112A4-FDF7-4957-9727-C193CB188D81}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CourseWaitlist", "src\CourseWaitlist\CourseWaitlist.csproj", "{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CourseWaitlist.Demo", "src\CourseWaitlist.Demo\CourseWaitlist.Demo.csproj", "{B22E4320-0667-42EF-AD6B-78011BA92051}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{9E5C4D27-E494-4BCD-8643-64934DF2D35A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CourseWaitlist.Tests", "tests\CourseWaitlist.Tests\CourseWaitlist.Tests.csproj", "{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CourseWaitlist.Api", "src\CourseWaitlist.Api\CourseWaitlist.Api.csproj", "{84579821-D39A-459A-A286-7001A0CDFF05}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B22E4320-0667-42EF-AD6B-78011BA92051}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B22E4320-0667-42EF-AD6B-78011BA92051}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B22E4320-0667-42EF-AD6B-78011BA92051}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B22E4320-0667-42EF-AD6B-78011BA92051}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{84579821-D39A-459A-A286-7001A0CDFF05}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{84579821-D39A-459A-A286-7001A0CDFF05}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{84579821-D39A-459A-A286-7001A0CDFF05}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{84579821-D39A-459A-A286-7001A0CDFF05}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{94F6BE55-75CB-4F9B-BAB8-67E5C9717BDF} = {8DB112A4-FDF7-4957-9727-C193CB188D81}
+		{B22E4320-0667-42EF-AD6B-78011BA92051} = {8DB112A4-FDF7-4957-9727-C193CB188D81}
+		{F4D1D1DC-19E0-4BB3-8025-255E33EC52D3} = {9E5C4D27-E494-4BCD-8643-64934DF2D35A}
+		{84579821-D39A-459A-A286-7001A0CDFF05} = {8DB112A4-FDF7-4957-9727-C193CB188D81}
+	EndGlobalSection
+EndGlobal

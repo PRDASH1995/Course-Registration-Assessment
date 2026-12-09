@@ -1,0 +1,151 @@
+﻿namespace CourseWaitlist;
+
+/// <summary>
+/// Enrollment, drop and FIFO waitlist promotion for ONE course offering (in-memory).
+/// Policy (details in docs/DESIGN.md):
+///  * Eligible iff the learner has completed ALL prerequisite course ids.
+///  * Ineligible at request time: rejected, never enrolled, never waitlisted.
+///  * Ineligible at the front of the queue when a seat opens (record changed after joining):
+///    SKIPPED but RETAINED at original position; reconsidered on the next seat-filling pass.
+///  * Every public operation is atomic (single lock) and repeats are idempotent.
+/// </summary>
+public sealed class CourseOffering
+{
+    private readonly object _gate = new();
+    private readonly HashSet<string> _enrolled = new(StringComparer.Ordinal);
+    private readonly List<string> _waitlist = new(); // index 0 = front
+    private readonly HashSet<string> _prerequisites;
+    private readonly Func<string, IEnumerable<string>?> _completedCourses;
+
+    public string OfferingId { get; }
+    public int Capacity { get; }
+
+    public CourseOffering(
+        string offeringId,
+        int capacity,
+        IEnumerable<string>? prerequisites = null,
+        Func<string, IEnumerable<string>?>? completedCourses = null)
+    {
+        if (string.IsNullOrWhiteSpace(offeringId))
+            throw new ArgumentException("offeringId must be a non-empty string", nameof(offeringId));
+        if (capacity < 1)
+            throw new ArgumentOutOfRangeException(nameof(capacity), "capacity must be >= 1");
+
+        OfferingId = offeringId;
+        Capacity = capacity;
+        _prerequisites = new HashSet<string>(prerequisites ?? Array.Empty<string>(), StringComparer.Ordinal);
+        _completedCourses = completedCourses ?? (_ => Array.Empty<string>());
+    }
+
+    public EnrollmentResult Enroll(string? learnerId)
+    {
+        if (string.IsNullOrWhiteSpace(learnerId))
+            return new(EnrollmentStatus.InvalidRequest, null, "learnerId must be a non-empty string");
+
+        lock (_gate)
+        {
+            if (_enrolled.Contains(learnerId))
+                return new(EnrollmentStatus.AlreadyEnrolled, learnerId, "Already enrolled");
+
+            int existing = _waitlist.IndexOf(learnerId);
+            if (existing >= 0)
+                return new(EnrollmentStatus.AlreadyWaitlisted, learnerId, "Already on the waitlist",
+                    WaitlistPosition: existing + 1);
+
+            if (!IsEligible(learnerId))
+                return new(EnrollmentStatus.NotEligible, learnerId, "Prerequisites not satisfied");
+
+            // A seat can be open because earlier waitlisted learners were skipped as ineligible.
+            // Fill from the queue first so a newcomer never jumps ahead of an eligible waitlisted learner.
+            FillSeats();
+
+            if (_enrolled.Count < Capacity)
+            {
+                _enrolled.Add(learnerId);
+                return new(EnrollmentStatus.Enrolled, learnerId, "Enrolled");
+            }
+
+            _waitlist.Add(learnerId);
+            return new(EnrollmentStatus.Waitlisted, learnerId, "Course full; added to waitlist",
+                WaitlistPosition: _waitlist.Count);
+        }
+    }
+
+    public EnrollmentResult Drop(string? learnerId)
+    {
+        if (string.IsNullOrWhiteSpace(learnerId))
+            return new(EnrollmentStatus.InvalidRequest, null, "learnerId must be a non-empty string");
+
+        lock (_gate)
+        {
+            if (_enrolled.Remove(learnerId))
+            {
+                var promoted = FillSeats();
+                return new(EnrollmentStatus.Dropped, learnerId, "Dropped",
+                    PromotedLearnerId: promoted.Count > 0 ? promoted[0] : null);
+            }
+
+            if (_waitlist.Remove(learnerId))
+                return new(EnrollmentStatus.WithdrawnFromWaitlist, learnerId, "Removed from waitlist");
+
+            return new(EnrollmentStatus.NotRegistered, learnerId, "Learner is neither enrolled nor waitlisted");
+        }
+    }
+
+    public OfferingSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            var enrolled = _enrolled.ToList();
+            enrolled.Sort(StringComparer.Ordinal);
+            return new OfferingSnapshot(OfferingId, Capacity, enrolled, _waitlist.ToList());
+        }
+    }
+
+    /// <summary>Throws InvalidOperationException if internal state is inconsistent (used by tests).</summary>
+    public IReadOnlyList<string> RefreshWaitlist()
+    {
+        lock (_gate)
+        {
+            return FillSeats();
+        }
+    }
+
+    public void CheckInvariants()
+    {
+        lock (_gate)
+        {
+            if (_enrolled.Count > Capacity)
+                throw new InvalidOperationException("over capacity");
+            if (_waitlist.Distinct(StringComparer.Ordinal).Count() != _waitlist.Count)
+                throw new InvalidOperationException("duplicate on waitlist");
+            if (_waitlist.Any(_enrolled.Contains))
+                throw new InvalidOperationException("learner both enrolled and waitlisted");
+        }
+    }
+
+    // ---- internals: call only while holding _gate ----
+
+    private bool IsEligible(string learnerId) =>
+        _prerequisites.IsSubsetOf(_completedCourses(learnerId) ?? Array.Empty<string>());
+
+    /// <summary>
+    /// Promote the earliest ELIGIBLE waitlisted learners into open seats. Ineligible learners are
+    /// skipped and keep their position. State changes only after a successful eligibility check, so
+    /// if the lookup throws, the exception propagates and state stays consistent.
+    /// </summary>
+    private List<string> FillSeats()
+    {
+        var promoted = new List<string>();
+        while (_enrolled.Count < Capacity)
+        {
+            int index = _waitlist.FindIndex(IsEligible);
+            if (index < 0) break;
+            string learner = _waitlist[index];
+            _waitlist.RemoveAt(index);
+            _enrolled.Add(learner);
+            promoted.Add(learner);
+        }
+        return promoted;
+    }
+}

@@ -1,0 +1,70 @@
+﻿using CourseWaitlist;
+using CourseWaitlist.Api.Helpers;
+using CourseWaitlist.Api.Models;
+
+namespace CourseWaitlist.Api.Services;
+
+public sealed class CandidateApiService
+{
+    private readonly ICandidateWaitlistService _waitlistService;
+    private readonly CandidateQueryService _candidateQueryService;
+
+    public CandidateApiService(
+        ICandidateWaitlistService waitlistService,
+        CandidateQueryService candidateQueryService)
+    {
+        _waitlistService = waitlistService;
+        _candidateQueryService = candidateQueryService;
+    }
+
+    public CandidateActionResult Enroll(CandidateCourseRequest? request)
+    {
+        if (request is null)
+            return InvalidRequest(null, null, "Enrollment request is required.");
+        if (!ApiInputValidationHelper.IsValidCandidateName(request.CandidateName))
+            return InvalidRequest(request.CandidateName, request.CourseName,
+                "Candidate name is required and may contain only letters, numbers, spaces, apostrophes, or hyphens.");
+        if (!ApiInputValidationHelper.IsValidCourseName(request.CourseName))
+            return InvalidRequest(request.CandidateName, request.CourseName,
+                "Course name is required and may contain only letters, numbers, spaces, apostrophes, or hyphens.");
+        if (request.Cs101Status is null || !Enum.IsDefined(request.Cs101Status.Value))
+            return InvalidRequest(request.CandidateName, request.CourseName,
+                "CS101 certification status must be Completed, InProgress, or NotStarted.");
+
+        return _waitlistService.Enroll(request.CandidateName, request.CourseName, request.Cs101Status);
+    }
+
+    public CandidateActionResult Drop(string? candidateName, string? courseName)
+    {
+        if (!ApiInputValidationHelper.IsValidCandidateName(candidateName))
+            return InvalidRequest(candidateName, courseName,
+                "Candidate name is required and may contain only letters, numbers, spaces, apostrophes, or hyphens.");
+        if (!ApiInputValidationHelper.IsValidCourseName(courseName))
+            return InvalidRequest(candidateName, courseName,
+                "Course name is required and may contain only letters, numbers, spaces, apostrophes, or hyphens.");
+
+        return _waitlistService.Drop(candidateName, courseName);
+    }
+
+    public CandidateActionResult UpdateCs101Status(string? candidateName, CertificationStatus? status)
+    {
+        if (!ApiInputValidationHelper.IsValidCandidateName(candidateName))
+            return InvalidRequest(candidateName, null,
+                "Candidate name is required and may contain only letters, numbers, spaces, apostrophes, or hyphens.");
+        if (status is null || !Enum.IsDefined(status.Value))
+            return InvalidRequest(candidateName, null,
+                "CS101 certification status must be Completed, InProgress, or NotStarted.");
+
+        return _waitlistService.UpdateCs101Status(candidateName, status.Value);
+    }
+
+    public CandidateSnapshot GetAllCandidateDetails() => _waitlistService.Snapshot();
+
+    public IReadOnlyList<WaitlistedCandidateDetails> GetAllWaitlistedCandidates() =>
+        _candidateQueryService.GetWaitlistedCandidates();
+
+    public OfferingSnapshot GetOffering() => _waitlistService.Snapshot().Offering;
+
+    private static CandidateActionResult InvalidRequest(string? candidateName, string? courseName, string message) =>
+        new(CandidateActionStatus.InvalidRequest, candidateName?.Trim(), courseName?.Trim(), message);
+}

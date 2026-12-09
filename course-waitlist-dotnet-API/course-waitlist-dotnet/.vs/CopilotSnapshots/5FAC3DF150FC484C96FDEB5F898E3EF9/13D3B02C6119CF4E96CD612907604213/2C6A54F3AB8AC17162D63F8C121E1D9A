@@ -1,0 +1,77 @@
+﻿{
+  "schemaVersion": 1,
+  "courseName": "AI Governance",
+  "capacity": 10,
+  "certificationCourseId": "CS101",
+  "candidates": [
+    {
+      "name": "Aarav",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Bhavna",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Chirag",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Divya",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Eshan",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Farah",
+      "cs101Status": "InProgress",
+      "courses": []
+    },
+    {
+      "name": "Gaurav",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Heena",
+      "cs101Status": "Completed",
+      "courses": [
+        "AI Governance"
+      ]
+    },
+    {
+      "name": "Projolita Dash",
+      "cs101Status": "NotStarted",
+      "courses": []
+    }
+  ],
+  "enrolled": [
+    "Aarav",
+    "Bhavna",
+    "Chirag",
+    "Divya",
+    "Eshan",
+    "Gaurav",
+    "Heena"
+  ],
+  "waitlist": []
+}

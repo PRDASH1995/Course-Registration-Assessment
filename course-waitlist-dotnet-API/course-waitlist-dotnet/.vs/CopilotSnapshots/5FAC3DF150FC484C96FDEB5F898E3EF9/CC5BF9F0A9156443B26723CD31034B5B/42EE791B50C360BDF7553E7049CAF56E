@@ -1,0 +1,20 @@
+﻿using CourseWaitlist;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CourseWaitlist.Api.Controllers;
+
+[ApiController]
+[Route("offering")]
+public sealed class OfferingController : ControllerBase
+{
+    private readonly ICandidateWaitlistService _waitlistService;
+
+    public OfferingController(ICandidateWaitlistService waitlistService)
+    {
+        _waitlistService = waitlistService;
+    }
+
+    [HttpGet]
+    public ActionResult<OfferingSnapshot> GetOffering() =>
+        Ok(_waitlistService.Snapshot().Offering);
+}

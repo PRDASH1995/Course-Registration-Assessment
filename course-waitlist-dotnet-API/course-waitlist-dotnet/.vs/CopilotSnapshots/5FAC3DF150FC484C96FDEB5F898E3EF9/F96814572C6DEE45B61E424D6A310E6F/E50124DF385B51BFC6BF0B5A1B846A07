@@ -1,0 +1,15 @@
+﻿{
+  "Logging": { "LogLevel": { "Default": "Information", "Microsoft.AspNetCore": "Warning" } },
+  "AllowedHosts": "*",
+  "CourseWaitlist": {
+    "CourseId": "CS201",
+    "Capacity": 10,
+    "CertificationCourseId": "CS101",
+    "DataFilePath": "../../data/course-waitlist.json"
+  },
+  "Offering": {
+    "Id": "CS201",
+    "Capacity": 10,
+    "Prerequisites": [ "CS101" ]
+  }
+}

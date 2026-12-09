@@ -1,0 +1,19 @@
+@host = http://localhost:5080
+
+### 1. Give learners their completed courses
+PUT {{host}}/learners/ann/completed-courses
+Content-Type: application/json
+
+{ "courses": ["CS101"] }
+
+### 2. Enroll (201 Enrolled / 202 Waitlisted / 422 NotEligible / 409 duplicate / 400 invalid)
+POST {{host}}/offering/enrollments
+Content-Type: application/json
+
+{ "learnerId": "ann" }
+
+### 3. See enrolled list and waitlist
+GET {{host}}/offering
+
+### 4. Drop (200 Dropped + promotedLearnerId / 404 NotRegistered)
+DELETE {{host}}/offering/enrollments/ann

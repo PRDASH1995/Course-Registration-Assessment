@@ -1,0 +1,191 @@
+﻿using CourseWaitlist;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+CourseWaitlistOptions options = builder.Configuration
+    .GetRequiredSection("CourseWaitlist")
+    .Get<CourseWaitlistOptions>() ?? new CourseWaitlistOptions();
+
+if (string.IsNullOrWhiteSpace(options.CourseName)) throw new InvalidOperationException("CourseWaitlist:CourseName is required.");
+if (options.Capacity < 1) throw new InvalidOperationException("CourseWaitlist:Capacity must be at least 1.");
+if (string.IsNullOrWhiteSpace(options.CertificationCourseId)) throw new InvalidOperationException("CourseWaitlist:CertificationCourseId is required.");
+if (string.IsNullOrWhiteSpace(options.DataFilePath)) throw new InvalidOperationException("CourseWaitlist:DataFilePath is required.");
+options = options with { DataFilePath = Path.GetFullPath(options.DataFilePath, builder.Environment.ContentRootPath) };
+
+builder.Services.AddSingleton(options);
+builder.Services.AddSingleton<ICandidateRegistry, InMemoryCandidateRegistry>();
+builder.Services.AddSingleton<IWaitlistDataStore>(provider => new JsonFileWaitlistDataStore(
+    options.DataFilePath,
+    provider.GetRequiredService<ILogger<JsonFileWaitlistDataStore>>()));
+builder.Services.AddSingleton(provider =>
+{
+    var registry = provider.GetRequiredService<ICandidateRegistry>();
+    return new CourseOffering(
+        options.CourseName,
+        options.Capacity,
+        new[] { options.CertificationCourseId },
+        learnerId => registry.TryGet(learnerId, out var candidate) && candidate is not null
+            && candidate.Cs101Status == CertificationStatus.Completed
+                ? new[] { options.CertificationCourseId }
+                : Array.Empty<string>(),
+        provider.GetRequiredService<ILogger<CourseOffering>>());
+});
+builder.Services.AddSingleton<ICandidateWaitlistService, CandidateWaitlistService>();
+
+using IHost host = builder.Build();
+ICandidateWaitlistService service = host.Services.GetRequiredService<ICandidateWaitlistService>();
+ILoggerFactory loggerFactory = host.Services.GetRequiredService<ILoggerFactory>();
+ILogger logger = loggerFactory.CreateLogger("CourseWaitlist.Demo");
+
+logger.LogInformation("Started course waitlist demo for {Course} with capacity {Capacity}", options.CourseName, options.Capacity);
+Console.WriteLine($"=== Course Waitlist Demo: {options.CourseName} ===");
+
+while (true)
+{
+    Console.WriteLine("\nSelect an action:");
+    Console.WriteLine("1. Enrollment");
+    Console.WriteLine("2. Drop a registered candidate");
+    Console.WriteLine("3. Check waitlist and enrollment records");
+    Console.WriteLine("4. Update CS101 certification status");
+    Console.WriteLine("5. Exit");
+
+    string action = Ask("Action", "1");
+    try
+    {
+        switch (action)
+        {
+            case "1":
+                string candidateName = Ask("Candidate name", "");
+                string courseName = Ask("Course name", options.CourseName);
+                CertificationStatus certificationStatus = AskStatus();
+                PrintResult(service.Enroll(candidateName, courseName, certificationStatus));
+                break;
+            case "2":
+                PrintResult(service.Drop(Ask("Candidate name", ""), Ask("Course name", options.CourseName)));
+                break;
+            case "3":
+                ShowCandidateDetailsMenu(service.Snapshot(), options);
+                break;
+            case "4":
+                CertificationStatus status = AskStatus();
+                PrintResult(service.UpdateCs101Status(Ask("Candidate name", ""), status));
+                break;
+            case "5":
+                logger.LogInformation("Course waitlist demo exited");
+                return;
+            default:
+                Console.WriteLine("Invalid action. Select 1 through 5.");
+                break;
+        }
+    }
+    catch (Exception exception)
+    {
+        logger.LogError(exception, "Demo action failed");
+        Console.WriteLine("An unexpected error occurred. Please review the log and try again.");
+    }
+}
+
+static string Ask(string label, string fallback)
+{
+    Console.Write($"{label}{(string.IsNullOrWhiteSpace(fallback) ? "" : $" [{fallback}]")}: ");
+    string? input = Console.ReadLine();
+    return string.IsNullOrWhiteSpace(input) ? fallback : input.Trim();
+}
+
+static CertificationStatus AskStatus()
+{
+    while (true)
+    {
+        Console.Write("CS101 status (Completed, InProgress, NotStarted) [NotStarted]: ");
+        string? input = Console.ReadLine()?.Trim();
+        if (string.IsNullOrWhiteSpace(input) || input.Equals("NotStarted", StringComparison.OrdinalIgnoreCase))
+            return CertificationStatus.NotStarted;
+        if (input.Equals("Completed", StringComparison.OrdinalIgnoreCase))
+            return CertificationStatus.Completed;
+        if (input.Equals("InProgress", StringComparison.OrdinalIgnoreCase))
+            return CertificationStatus.InProgress;
+        Console.WriteLine("Invalid status.");
+    }
+}
+
+static void PrintResult(CandidateActionResult result)
+{
+    Console.WriteLine($"[{result.Status}] {result.Message}");
+    if (result.WaitlistPosition is int position)
+        Console.WriteLine($"Waitlist position: {position}");
+    if (!string.IsNullOrWhiteSpace(result.PromotedCandidateName))
+        Console.WriteLine($"Promoted: {result.PromotedCandidateName}");
+}
+
+static void ShowCandidateDetailsMenu(CandidateSnapshot snapshot, CourseWaitlistOptions options)
+{
+    Console.WriteLine("\nCandidate details:");
+    Console.WriteLine("1. Get all candidate details");
+    Console.WriteLine("2. Get all waitlisted candidate details");
+
+    switch (Ask("Selection", "1"))
+    {
+        case "1":
+            PrintAllCandidateDetails(snapshot, options);
+            break;
+        case "2":
+            PrintWaitlistedCandidateDetails(snapshot, options);
+            break;
+        default:
+            Console.WriteLine("Invalid selection. Choose 1 or 2.");
+            break;
+    }
+}
+
+static void PrintAllCandidateDetails(CandidateSnapshot snapshot, CourseWaitlistOptions options)
+{
+    Console.WriteLine($"Course: {options.CourseName}");
+    Console.WriteLine($"Seats: {snapshot.Offering.Enrolled.Count}/{snapshot.Offering.Capacity}");
+
+    if (snapshot.Candidates.Count == 0)
+    {
+        Console.WriteLine("No candidate records found.");
+        return;
+    }
+
+    var enrolled = new HashSet<string>(snapshot.Offering.Enrolled, StringComparer.OrdinalIgnoreCase);
+    var waitlisted = snapshot.Offering.Waitlist
+        .Select((name, index) => (name, position: index + 1))
+        .ToDictionary(item => item.name, item => item.position, StringComparer.OrdinalIgnoreCase);
+
+    foreach (Candidate candidate in snapshot.Candidates)
+    {
+        string registration = enrolled.Contains(candidate.Name)
+            ? "Enrolled"
+            : waitlisted.TryGetValue(candidate.Name, out int position)
+                ? $"Waitlisted (position {position})"
+                : "Not registered";
+        Console.WriteLine($"- {candidate.Name}: CS101={candidate.Cs101Status}; Status={registration}");
+    }
+}
+
+static void PrintWaitlistedCandidateDetails(CandidateSnapshot snapshot, CourseWaitlistOptions options)
+{
+    Console.WriteLine($"Waitlist for {options.CourseName} ({snapshot.Offering.Waitlist.Count} candidate(s), FIFO order):");
+    if (snapshot.Offering.Waitlist.Count == 0)
+    {
+        Console.WriteLine("The waitlist is empty.");
+        return;
+    }
+
+    var candidatesByName = snapshot.Candidates.ToDictionary(
+        candidate => candidate.Name,
+        StringComparer.OrdinalIgnoreCase);
+
+    for (int index = 0; index < snapshot.Offering.Waitlist.Count; index++)
+    {
+        string candidateName = snapshot.Offering.Waitlist[index];
+        if (!candidatesByName.TryGetValue(candidateName, out Candidate? candidate))
+            throw new InvalidDataException($"Waitlisted candidate '{candidateName}' has no candidate record.");
+
+        Console.WriteLine($"{index + 1}. {candidate.Name}: CS101={candidate.Cs101Status}");
+    }
+}

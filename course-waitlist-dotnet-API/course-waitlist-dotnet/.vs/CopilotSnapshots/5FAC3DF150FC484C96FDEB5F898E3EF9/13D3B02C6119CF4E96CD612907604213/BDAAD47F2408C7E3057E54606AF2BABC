@@ -1,0 +1,10 @@
+﻿{
+  "Logging": { "LogLevel": { "Default": "Information", "Microsoft.AspNetCore": "Warning" } },
+  "AllowedHosts": "*",
+  "CourseWaitlist": {
+    "CourseName": "AI Governance",
+    "Capacity": 10,
+    "CertificationCourseId": "CS101",
+    "DataFilePath": "../../data/course-waitlist.json"
+  }
+}

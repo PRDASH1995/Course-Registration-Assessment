@@ -1,0 +1,15 @@
+﻿namespace CourseWaitlist;
+
+public interface ICertificationEligibilityPolicy
+{
+    bool IsEligible(Candidate candidate);
+}
+
+public sealed class Cs101EligibilityPolicy : ICertificationEligibilityPolicy
+{
+    public bool IsEligible(Candidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        return candidate.Cs101Status == CertificationStatus.Completed;
+    }
+}

@@ -1,0 +1,9 @@
+﻿{
+  "Logging": { "LogLevel": { "Default": "Information", "Microsoft.AspNetCore": "Warning" } },
+  "AllowedHosts": "*",
+  "Offering": {
+    "Id": "CS201",
+    "Capacity": 2,
+    "Prerequisites": [ "CS101" ]
+  }
+}

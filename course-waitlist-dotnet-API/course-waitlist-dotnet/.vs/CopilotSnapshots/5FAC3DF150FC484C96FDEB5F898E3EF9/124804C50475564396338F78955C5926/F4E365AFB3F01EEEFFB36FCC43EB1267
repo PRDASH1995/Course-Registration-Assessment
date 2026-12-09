@@ -1,0 +1,84 @@
+﻿using CourseWaitlist;
+using CourseWaitlist.Api.Models;
+using CourseWaitlist.Api.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace CourseWaitlist.Tests;
+
+public sealed class CandidateApiServiceTests
+{
+    [Theory]
+    [InlineData("Ann@Home", "AI Governance")]
+    [InlineData("Ann", "AI Governance!")]
+    [InlineData(" ", "AI Governance")]
+    [InlineData("Ann", " ")]
+    public void Enroll_InvalidTextParametersDoNotReachWaitlistService(string candidateName, string courseName)
+    {
+        CandidateApiService service = CreateService();
+
+        CandidateActionResult result = service.Enroll(new CandidateCourseRequest(
+            candidateName,
+            courseName,
+            CertificationStatus.Completed));
+
+        Assert.Equal(CandidateActionStatus.InvalidRequest, result.Status);
+        Assert.Empty(service.GetAllCandidateDetails().Candidates);
+        Assert.Empty(service.GetOffering().Enrolled);
+        Assert.Empty(service.GetOffering().Waitlist);
+    }
+
+    [Fact]
+    public void Enroll_AllowsNamesWithSpacesAndHyphens()
+    {
+        CandidateApiService service = CreateService();
+
+        CandidateActionResult result = service.Enroll(new CandidateCourseRequest(
+            "Anne-Marie Smith",
+            "AI Governance",
+            CertificationStatus.Completed));
+
+        Assert.Equal(CandidateActionStatus.Registered, result.Status);
+        Assert.Equal("Anne-Marie Smith", Assert.Single(service.GetAllCandidateDetails().Candidates).Name);
+    }
+
+    [Fact]
+    public void Enroll_RejectsMissingCertificationStatusWithoutCreatingCandidate()
+    {
+        CandidateApiService service = CreateService();
+
+        CandidateActionResult result = service.Enroll(new CandidateCourseRequest(
+            "Ann Smith",
+            "AI Governance",
+            null));
+
+        Assert.Equal(CandidateActionStatus.InvalidRequest, result.Status);
+        Assert.Empty(service.GetAllCandidateDetails().Candidates);
+    }
+
+    private static CandidateApiService CreateService()
+    {
+        var options = new CourseWaitlistOptions
+        {
+            CourseName = "AI Governance",
+            Capacity = 2,
+            CertificationCourseId = "CS101"
+        };
+        var registry = new InMemoryCandidateRegistry();
+        var offering = new CourseOffering(
+            options.CourseName,
+            options.Capacity,
+            new[] { options.CertificationCourseId },
+            name => registry.TryGet(name, out Candidate? candidate)
+                && candidate?.Cs101Status == CertificationStatus.Completed
+                    ? new[] { options.CertificationCourseId }
+                    : Array.Empty<string>());
+        var waitlistService = new CandidateWaitlistService(
+            options,
+            offering,
+            registry,
+            NullLogger<CandidateWaitlistService>.Instance);
+        var queryService = new CandidateQueryService(waitlistService, options);
+        return new CandidateApiService(waitlistService, queryService);
+    }
+}

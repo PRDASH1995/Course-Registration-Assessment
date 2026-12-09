@@ -1,0 +1,16 @@
+﻿using CourseWaitlist;
+
+namespace CourseWaitlist.Api.Models;
+
+public sealed record CandidateCourseRequest(
+    string? CandidateName,
+    string? CourseName,
+    CertificationStatus? Cs101Status);
+
+public sealed record CertificationStatusRequest(CertificationStatus Status);
+
+public sealed record WaitlistedCandidateDetails(
+    string CandidateName,
+    string CourseName,
+    CertificationStatus Cs101Status,
+    int WaitlistPosition);

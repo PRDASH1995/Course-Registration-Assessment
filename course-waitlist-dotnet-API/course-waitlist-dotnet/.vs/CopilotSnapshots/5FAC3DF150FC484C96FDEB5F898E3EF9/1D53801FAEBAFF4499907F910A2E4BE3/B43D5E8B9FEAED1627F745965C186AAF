@@ -1,0 +1,35 @@
+﻿using CourseWaitlist;
+using CourseWaitlist.Demo.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+CourseWaitlistOptions options = DemoOptionsLoader.LoadAndValidate(
+    builder.Configuration,
+    builder.Environment);
+
+builder.Services.AddSingleton(options);
+builder.Services.AddSingleton<ICandidateRegistry, InMemoryCandidateRegistry>();
+builder.Services.AddSingleton<IWaitlistDataStore>(provider => new JsonFileWaitlistDataStore(
+    options.DataFilePath,
+    provider.GetRequiredService<ILogger<JsonFileWaitlistDataStore>>()));
+builder.Services.AddSingleton(provider =>
+{
+    ICandidateRegistry registry = provider.GetRequiredService<ICandidateRegistry>();
+    return new CourseOffering(
+        options.CourseName,
+        options.Capacity,
+        new[] { options.CertificationCourseId },
+        learnerId => registry.TryGet(learnerId, out Candidate? candidate)
+            && candidate?.Cs101Status == CertificationStatus.Completed
+                ? new[] { options.CertificationCourseId }
+                : Array.Empty<string>(),
+        provider.GetRequiredService<ILogger<CourseOffering>>());
+});
+builder.Services.AddSingleton<ICandidateWaitlistService, CandidateWaitlistService>();
+builder.Services.AddSingleton<DemoInputValidator>();
+builder.Services.AddSingleton<DemoApplication>();
+
+using IHost host = builder.Build();
+host.Services.GetRequiredService<DemoApplication>().Run();

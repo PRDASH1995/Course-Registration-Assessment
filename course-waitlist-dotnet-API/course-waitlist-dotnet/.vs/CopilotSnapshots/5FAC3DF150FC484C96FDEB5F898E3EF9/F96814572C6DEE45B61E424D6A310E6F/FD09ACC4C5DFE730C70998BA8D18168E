@@ -1,0 +1,102 @@
+﻿namespace CourseWaitlist;
+
+public interface ICandidateEnrollmentService
+{
+    CandidateActionResult Enroll(string? candidateName, string? courseId);
+}
+
+public interface ICandidateDropService
+{
+    CandidateActionResult Drop(string? candidateName, string? courseId);
+}
+
+public interface ICandidateStatusService
+{
+    CandidateActionResult UpdateCs101Status(string? candidateName, CertificationStatus status);
+}
+
+public interface ICandidateSnapshotService
+{
+    CandidateSnapshot Snapshot();
+}
+
+public sealed class CandidateEnrollmentService : ICandidateEnrollmentService
+{
+    private readonly CourseWaitlistOptions _options;
+    private readonly CourseOffering _offering;
+    private readonly ICandidateRegistry _registry;
+    private readonly ICertificationEligibilityPolicy _eligibility;
+
+    public CandidateEnrollmentService(
+        CourseWaitlistOptions options,
+        CourseOffering offering,
+        ICandidateRegistry registry,
+        ICertificationEligibilityPolicy eligibility)
+    {
+        _options = options;
+        _offering = offering;
+        _registry = registry;
+        _eligibility = eligibility;
+    }
+
+    public CandidateActionResult Enroll(string? candidateName, string? courseId)
+    {
+        if (!TryNormalize(candidateName, courseId, out var name, out var course))
+            return CandidateResults.InvalidRequest(name, course);
+
+        if (_registry.TryGet(name, out var candidate) && candidate is not null)
+            return EnrollExistingCandidate(candidate, course);
+
+        return EnrollNewCandidate(name, course);
+    }
+
+    private CandidateActionResult EnrollExistingCandidate(Candidate candidate, string course)
+    {
+        if (candidate.HasCourse(course))
+            return CandidateResults.AlreadyRegistered(candidate.Name, course);
+
+        if (!IsPrimaryCourse(course))
+        {
+            candidate.AddCourse(course);
+            return CandidateResults.CourseAdded(candidate.Name, course);
+        }
+
+        if (!_eligibility.IsEligible(candidate))
+            return CandidateResults.NotEligible(candidate.Name, course);
+
+        var result = _offering.Enroll(candidate.Name);
+        if (result.Status is EnrollmentStatus.Enrolled or EnrollmentStatus.Waitlisted)
+            candidate.AddCourse(course);
+
+        return CandidateResults.FromEnrollment(result, candidate.Name, course);
+    }
+
+    private CandidateActionResult EnrollNewCandidate(string name, string course)
+    {
+        var candidate = _registry.GetOrCreate(name);
+        if (!IsPrimaryCourse(course))
+        {
+            candidate.AddCourse(course);
+            return CandidateResults.CourseAdded(name, course);
+        }
+
+        if (!_eligibility.IsEligible(candidate))
+            return CandidateResults.NotEligible(name, course);
+
+        var result = _offering.Enroll(name);
+        if (result.Status is EnrollmentStatus.Enrolled or EnrollmentStatus.Waitlisted)
+            candidate.AddCourse(course);
+
+        return CandidateResults.FromEnrollment(result, name, course);
+    }
+
+    private bool IsPrimaryCourse(string course) =>
+        string.Equals(course, _options.CourseId, StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryNormalize(string? name, string? course, out string nameValue, out string courseValue)
+    {
+        nameValue = name?.Trim() ?? string.Empty;
+        courseValue = course?.Trim() ?? string.Empty;
+        return nameValue.Length > 0 && courseValue.Length > 0;
+    }
+}

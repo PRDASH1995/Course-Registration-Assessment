@@ -1,0 +1,102 @@
+﻿using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
+using CourseWaitlist;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Offering settings come from appsettings.json ("Offering" section): id, capacity, prerequisites.
+var settings = builder.Configuration.GetSection("Offering").Get<OfferingSettings>() ?? new OfferingSettings();
+settings.Prerequisites = settings.Prerequisites.Distinct().ToArray();
+
+// Enums are returned as readable strings (e.g. "Waitlisted") instead of numbers.
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddEndpointsApiExplorer(); // [swagger]
+builder.Services.AddSwaggerGen(o => o.SwaggerDoc("v1", new() { Title = "Course Waitlist API", Version = "v1" })); // [swagger]
+
+// Stand-in for the learner record system (no identity/catalog integration per the brief).
+var records = new LearnerRecords();
+var offering = new CourseOffering(settings.Id, settings.Capacity, settings.Prerequisites, records.Get);
+builder.Services.AddSingleton(offering);
+builder.Services.AddSingleton(records);
+builder.Services.AddSingleton(settings);
+
+var app = builder.Build();
+
+app.UseSwagger(); // [swagger]
+app.UseSwaggerUI(); // [swagger]
+app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+
+// ---------- Offering ----------
+app.MapGet("/offering", (CourseOffering c, OfferingSettings s) =>
+        Results.Ok(new { s.Id, s.Capacity, s.Prerequisites, Snapshot = c.Snapshot() }))
+    .WithTags("Offering").WithSummary("Settings plus current enrolled list and waitlist (front first)");
+
+app.MapPost("/offering/enrollments", (EnrollRequest req, CourseOffering c) =>
+    {
+        var result = c.Enroll(req.LearnerId);
+        return Results.Json(result, statusCode: HttpFor(result.Status));
+    })
+    .WithTags("Offering").WithSummary("Enroll a learner, or join the waitlist if the course is full")
+    .Produces<EnrollmentResult>(StatusCodes.Status201Created)
+    .Produces<EnrollmentResult>(StatusCodes.Status202Accepted)
+    .Produces<EnrollmentResult>(StatusCodes.Status400BadRequest)
+    .Produces<EnrollmentResult>(StatusCodes.Status409Conflict)
+    .Produces<EnrollmentResult>(StatusCodes.Status422UnprocessableEntity);
+
+app.MapDelete("/offering/enrollments/{learnerId}", (string learnerId, CourseOffering c) =>
+    {
+        var result = c.Drop(learnerId);
+        return Results.Json(result, statusCode: HttpFor(result.Status));
+    })
+    .WithTags("Offering").WithSummary("Drop an enrolled learner (promotes the next eligible waitlisted learner) or leave the waitlist")
+    .Produces<EnrollmentResult>(StatusCodes.Status200OK)
+    .Produces<EnrollmentResult>(StatusCodes.Status400BadRequest)
+    .Produces<EnrollmentResult>(StatusCodes.Status404NotFound);
+
+// ---------- Learner records (test aid so eligibility can be exercised from Swagger) ----------
+app.MapPut("/learners/{learnerId}/completed-courses", (string learnerId, CompletedCoursesRequest req, LearnerRecords r) =>
+    {
+        if (string.IsNullOrWhiteSpace(learnerId)) return Results.BadRequest(new { error = "learnerId must be non-empty" });
+        r.Set(learnerId, req.Courses ?? Array.Empty<string>());
+        return Results.Ok(new { learnerId, completedCourses = r.Get(learnerId) });
+    })
+    .WithTags("Learner records (test aid)").WithSummary("Replace a learner's completed courses");
+
+app.MapGet("/learners/{learnerId}/completed-courses", (string learnerId, LearnerRecords r) =>
+        Results.Ok(new { learnerId, completedCourses = r.Get(learnerId) ?? Array.Empty<string>() }))
+    .WithTags("Learner records (test aid)").WithSummary("Show a learner's completed courses");
+
+app.Run();
+
+// Maps domain results to HTTP status codes.
+static int HttpFor(EnrollmentStatus status) => status switch
+{
+    EnrollmentStatus.Enrolled => StatusCodes.Status201Created,
+    EnrollmentStatus.Waitlisted => StatusCodes.Status202Accepted,
+    EnrollmentStatus.AlreadyEnrolled or EnrollmentStatus.AlreadyWaitlisted => StatusCodes.Status409Conflict,
+    EnrollmentStatus.NotEligible => StatusCodes.Status422UnprocessableEntity,
+    EnrollmentStatus.InvalidRequest => StatusCodes.Status400BadRequest,
+    EnrollmentStatus.Dropped or EnrollmentStatus.WithdrawnFromWaitlist => StatusCodes.Status200OK,
+    EnrollmentStatus.NotRegistered => StatusCodes.Status404NotFound,
+    _ => StatusCodes.Status500InternalServerError,
+};
+
+public sealed class OfferingSettings
+{
+    public string Id { get; set; } = "CS201";
+    public int Capacity { get; set; } = 2;
+    // Empty default on purpose: config binding APPENDS to a non-empty default array (it would duplicate entries).
+    public string[] Prerequisites { get; set; } = Array.Empty<string>();
+}
+
+public sealed record EnrollRequest(string? LearnerId);
+public sealed record CompletedCoursesRequest(string[]? Courses);
+
+/// <summary>Thread-safe in-memory learner records. Values are immutable arrays replaced atomically.</summary>
+public sealed class LearnerRecords
+{
+    private readonly ConcurrentDictionary<string, string[]> _completed = new(StringComparer.Ordinal);
+    public void Set(string learnerId, IEnumerable<string> courses) =>
+        _completed[learnerId] = courses.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct().ToArray();
+    public string[]? Get(string learnerId) => _completed.TryGetValue(learnerId, out var v) ? v : null;
+}

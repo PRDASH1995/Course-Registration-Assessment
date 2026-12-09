@@ -1,0 +1,10 @@
+﻿using Microsoft.AspNetCore.Mvc;
+
+namespace CourseWaitlist.Api.Controllers;
+
+[ApiController]
+public sealed class HomeController : ControllerBase
+{
+    [HttpGet("/")]
+    public IActionResult Index() => Redirect("/swagger");
+}

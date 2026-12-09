@@ -1,0 +1,65 @@
+﻿using CourseWaitlist;
+using CourseWaitlist.Api.Helpers;
+using CourseWaitlist.Api.Models;
+using CourseWaitlist.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CourseWaitlist.Api.Controllers;
+
+[ApiController]
+public sealed class CourseWaitlistController : ControllerBase
+{
+    private readonly ICandidateWaitlistService _waitlistService;
+    private readonly CandidateQueryService _candidateQueryService;
+
+    public CourseWaitlistController(
+        ICandidateWaitlistService waitlistService,
+        CandidateQueryService candidateQueryService)
+    {
+        _waitlistService = waitlistService;
+        _candidateQueryService = candidateQueryService;
+    }
+
+    [HttpGet("/")]
+    public IActionResult Home() => Redirect("/swagger");
+
+    [HttpPost("/candidates/enroll")]
+    [ProducesResponseType(typeof(CandidateActionResult), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(CandidateActionResult), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(CandidateActionResult), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(CandidateActionResult), StatusCodes.Status409Conflict)]
+    public IActionResult Enroll([FromBody] CandidateCourseRequest request)
+    {
+        CandidateActionResult result = _waitlistService.Enroll(
+            request.CandidateName,
+            request.CourseName,
+            request.Cs101Status);
+        return StatusCode(ApiStatusCodeHelper.FromCandidateAction(result.Status), result);
+    }
+
+    [HttpDelete("/candidates/{candidateName}/courses/{courseId}")]
+    public IActionResult Drop(string candidateName, string courseId)
+    {
+        CandidateActionResult result = _waitlistService.Drop(candidateName, courseId);
+        return StatusCode(ApiStatusCodeHelper.FromCandidateAction(result.Status), result);
+    }
+
+    [HttpPut("/candidates/{candidateName}/cs101-status")]
+    public IActionResult UpdateCs101Status(string candidateName, [FromBody] CertificationStatusRequest request)
+    {
+        CandidateActionResult result = _waitlistService.UpdateCs101Status(candidateName, request.Status);
+        return StatusCode(ApiStatusCodeHelper.FromCandidateAction(result.Status), result);
+    }
+
+    [HttpGet("/GetALLCandidateDetails")]
+    public ActionResult<CandidateSnapshot> GetAllCandidateDetails() =>
+        Ok(_waitlistService.Snapshot());
+
+    [HttpGet("/GetAllWaitlistedCandidateDetails")]
+    public ActionResult<IReadOnlyList<WaitlistedCandidateDetails>> GetAllWaitlistedCandidateDetails() =>
+        Ok(_candidateQueryService.GetWaitlistedCandidates());
+
+    [HttpGet("/offering")]
+    public ActionResult<OfferingSnapshot> GetOffering() =>
+        Ok(_waitlistService.Snapshot().Offering);
+}
